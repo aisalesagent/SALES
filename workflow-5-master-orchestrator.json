@@ -1,0 +1,195 @@
+{
+  "workflow_id": "WF-005",
+  "name": "MASTER SALES ENGINE — Full Orchestrator",
+  "description": "The top-level orchestrator that connects all workflows (WF-001 to WF-004) into one seamless, automated end-to-end client acquisition system. This is the entry point for the entire engine.",
+  "version": "1.0",
+  "architecture": {
+    "overview": "5-workflow chain triggered by a single lead entry point",
+    "flow": [
+      "LEAD ENTRY → WF-001 (Lead Capture + CRM + WhatsApp)",
+      "WF-001 → WF-004 (Full Sales Funnel: Prospect → Outreach → Trust → Pitch → Close)",
+      "WF-004 CLOSE → WF-002 (Invoice + Follow-up + Payment Confirm)",
+      "WF-002 PAID → WF-003 (Onboarding + Kickoff)",
+      "WF-003 COMPLETE → PROJECT ACTIVE"
+    ],
+    "parallel_listeners": [
+      "Payment confirmation (WF-002 parallel webhook)",
+      "Form submission (WF-003 form listener)",
+      "Calendar booking (WF-003 booking listener)",
+      "Reply detection (WF-004 reply listeners)"
+    ]
+  },
+  "trigger": {
+    "id": "trigger_master",
+    "type": "multi_source",
+    "name": "Any Lead Entry Point",
+    "sources": [
+      {
+        "source_id": "src_001",
+        "type": "webhook",
+        "name": "Website Contact Form",
+        "endpoint": "/webhook/website-form",
+        "maps_to": "WF-001"
+      },
+      {
+        "source_id": "src_002",
+        "type": "manual",
+        "name": "Manual CRM Entry",
+        "interface": "dashboard_form",
+        "maps_to": "WF-001"
+      },
+      {
+        "source_id": "src_003",
+        "type": "webhook",
+        "name": "WhatsApp Inbound Message",
+        "endpoint": "/webhook/whatsapp-inbound",
+        "maps_to": "WF-004"
+      },
+      {
+        "source_id": "src_004",
+        "type": "webhook",
+        "name": "Referral Submitted",
+        "endpoint": "/webhook/referral",
+        "maps_to": "WF-001"
+      },
+      {
+        "source_id": "src_005",
+        "type": "scheduled",
+        "name": "Daily Prospect Batch (from research)",
+        "schedule": "0 9 * * 1-5",
+        "maps_to": "WF-004"
+      }
+    ]
+  },
+  "workflow_registry": [
+    {
+      "id": "WF-001",
+      "name": "Lead Capture → CRM → WhatsApp Notify",
+      "file": "workflow-1-lead-capture.json",
+      "trigger_event": "lead.captured",
+      "outputs": ["lead.qualified", "lead.disqualified"],
+      "chains_to": ["WF-004"]
+    },
+    {
+      "id": "WF-002",
+      "name": "Invoice Sent → Follow-up Sequence → Payment Confirm",
+      "file": "workflow-2-invoice-followup.json",
+      "trigger_event": "invoice.created",
+      "outputs": ["payment.confirmed", "invoice.stale"],
+      "chains_to": ["WF-003"]
+    },
+    {
+      "id": "WF-003",
+      "name": "New Client → Onboarding → Project Kickoff",
+      "file": "workflow-3-onboarding.json",
+      "trigger_event": "client.onboarding.start",
+      "outputs": ["project.active"],
+      "chains_to": []
+    },
+    {
+      "id": "WF-004",
+      "name": "Full Sales Funnel — Prospect to Close",
+      "file": "workflow-4-sales-funnel.json",
+      "trigger_event": "prospect.identified",
+      "outputs": ["deal.won", "deal.lost", "prospect.archived"],
+      "chains_to": ["WF-002"]
+    }
+  ],
+  "global_events": [
+    {
+      "event": "lead.captured",
+      "handler": "WF-001",
+      "description": "Fires when any new lead enters the system"
+    },
+    {
+      "event": "lead.qualified",
+      "handler": "WF-004",
+      "description": "Fires when WF-001 marks a lead as qualified — starts sales funnel"
+    },
+    {
+      "event": "deal.won",
+      "handler": "WF-002",
+      "description": "Fires when prospect confirms — triggers invoice and follow-up"
+    },
+    {
+      "event": "payment.confirmed",
+      "handler": "WF-003",
+      "description": "Fires when payment received — triggers onboarding"
+    },
+    {
+      "event": "project.active",
+      "handler": "notify_owner",
+      "description": "Fires when kickoff call is confirmed — project is live"
+    }
+  ],
+  "global_variables": {
+    "owner_name": "Abdullah Mahadi",
+    "owner_phone": "+8801894058503",
+    "owner_email": "alaxmehedi646@gmail.com",
+    "business_name": "Abdullah Mahadi Digital Solutions",
+    "location": "Dhaka, Bangladesh",
+    "whatsapp_gateway": "https://api.whatsapp-gateway.yourdomain.com",
+    "crm_db": "sales_engine_db",
+    "demo_base_url": "https://demo.yourdomain.com",
+    "onboarding_form_url": "https://forms.yourdomain.com/onboarding",
+    "calendar_url": "https://cal.yourdomain.com/kickoff",
+    "invoice_system": "InvoiceFlow"
+  },
+  "global_error_handling": {
+    "on_any_workflow_failure": {
+      "action": "whatsapp_notify_owner",
+      "message": "⚠️ SYSTEM ALERT\n\nWorkflow: {{workflow_id}}\nFailed Step: {{step_id}}\nClient/Lead: {{context.name}}\nTime: {{now}}\n\nCheck dashboard immediately."
+    },
+    "retry_policy": {
+      "max_retries": 3,
+      "backoff": "exponential",
+      "initial_delay": "1m",
+      "max_delay": "1h"
+    },
+    "dead_letter_queue": "failed_workflow_events"
+  },
+  "analytics": {
+    "track_events": [
+      "lead.captured",
+      "lead.qualified",
+      "outreach.sent",
+      "demo.viewed",
+      "proposal.sent",
+      "deal.won",
+      "deal.lost",
+      "payment.confirmed",
+      "project.active"
+    ],
+    "dashboards": [
+      {
+        "name": "Funnel Conversion",
+        "metrics": ["leads_per_week", "qualified_rate", "reply_rate", "proposal_to_close_rate", "revenue_per_month"]
+      },
+      {
+        "name": "Pipeline Health",
+        "metrics": ["deals_in_progress", "avg_days_to_close", "stale_deals", "hot_leads_count"]
+      },
+      {
+        "name": "Revenue Tracker",
+        "metrics": ["total_invoiced", "total_collected", "outstanding_amount", "avg_deal_value"]
+      }
+    ]
+  },
+  "implementation_guide": {
+    "step_1": "Deploy each workflow JSON (WF-001 to WF-004) to your automation runtime",
+    "step_2": "Configure global_variables with your real URLs, phone numbers, and DB connection",
+    "step_3": "Set up WhatsApp Business API gateway (e.g., Twilio, 360Dialog, or WATI)",
+    "step_4": "Connect your database (PostgreSQL / Supabase / Firebase recommended)",
+    "step_5": "Set up webhook endpoints on your server for each trigger source",
+    "step_6": "Test with a single manual lead entry through WF-001",
+    "step_7": "Monitor via analytics dashboard — optimize based on drop-off points",
+    "recommended_stack": {
+      "runtime": "Node.js + Express or n8n self-hosted",
+      "database": "Supabase (PostgreSQL)",
+      "whatsapp": "WATI or 360Dialog",
+      "hosting": "Railway or Render",
+      "forms": "Tally or custom",
+      "calendar": "Cal.com"
+    }
+  }
+}
